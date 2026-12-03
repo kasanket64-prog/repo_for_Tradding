@@ -145,6 +145,7 @@ export function StrengthBoard({
               type="text"
               value={search}
               onChange={(e) => onSearchChange(e.target.value)}
+              aria-label="Filter all 200 contracts by ticker or sector"
               placeholder="Search ticker or sector (e.g. RELIANCE, Banking)..."
               className="w-full rounded-lg border border-[var(--ob-border)] bg-[var(--ob-bg)] py-1.5 pl-8 pr-7 font-mono text-xs text-[var(--ob-text)] placeholder-[var(--ob-text-subtle)] focus:border-cyan-500/50 focus:outline-none"
             />

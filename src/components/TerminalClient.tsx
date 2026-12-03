@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   DEFAULT_SCANNER_CONFIG,
   type BoardResponse,
@@ -27,12 +27,12 @@ import { TopBar, type DashboardTab } from './TopBar';
 
 interface TerminalClientProps {
   initialBoard: BoardResponse;
-  initialDetail: SymbolDetailResponse | null;
+  initialDetail?: SymbolDetailResponse | null;
 }
 
 export function TerminalClient({
   initialBoard,
-  initialDetail,
+  initialDetail = null,
 }: TerminalClientProps) {
   const [board, setBoard] = useState<BoardResponse>(initialBoard);
   const [timeframe, setTimeframe] = useState<Timeframe>(initialBoard.timeframe);
@@ -42,9 +42,8 @@ export function TerminalClient({
   const [selectedSymbol, setSelectedSymbol] = useState<string>(
     initialDetail?.meta.symbol ?? initialBoard.rows[0]?.symbol ?? 'HDFCBANK',
   );
-  const [detail, setDetail] = useState<SymbolDetailResponse | null>(
-    initialDetail,
-  );
+  // Start detail as null until a symbol modal opens so stale data never flashes
+  const [detail, setDetail] = useState<SymbolDetailResponse | null>(null);
   const [detailModalOpen, setDetailModalOpen] = useState(false);
 
   // Filters
@@ -66,7 +65,10 @@ export function TerminalClient({
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [brokerModalOpen, setBrokerModalOpen] = useState(false);
 
-  // Sync theme to <html> element
+  // Race-safe detail request tracking
+  const detailAbortRef = useRef<AbortController | null>(null);
+  const detailReqIdRef = useRef(0);
+
   useEffect(() => {
     const root = document.documentElement;
     root.setAttribute('data-theme', theme);
@@ -93,22 +95,37 @@ export function TerminalClient({
   }, []);
 
   const fetchDetail = useCallback(async (sym: string, tf: Timeframe) => {
+    detailAbortRef.current?.abort();
+    const controller = new AbortController();
+    detailAbortRef.current = controller;
+    const reqId = ++detailReqIdRef.current;
+
     setLoadingDetail(true);
     try {
       const res = await fetch(
         `/api/symbol/${encodeURIComponent(sym)}?timeframe=${tf}`,
-        { cache: 'no-store' },
+        { cache: 'no-store', signal: controller.signal },
       );
       if (res.ok) {
         const json = (await res.json()) as SymbolDetailResponse;
-        setDetail(json);
+        if (
+          !controller.signal.aborted &&
+          reqId === detailReqIdRef.current &&
+          json.meta.symbol === sym
+        ) {
+          setDetail(json);
+        }
       }
+    } catch (err) {
+      if (err instanceof Error && err.name === 'AbortError') return;
     } finally {
-      setLoadingDetail(false);
+      if (!controller.signal.aborted && reqId === detailReqIdRef.current) {
+        setLoadingDetail(false);
+      }
     }
   }, []);
 
-  // Subscribe to live SSE updates for the active timeframe
+  // Subscribe to SSE updates for the active timeframe
   useEffect(() => {
     let closed = false;
     let pollTimer: ReturnType<typeof setInterval> | null = null;
@@ -147,17 +164,22 @@ export function TerminalClient({
     };
   }, [timeframe, fetchBoard]);
 
-  // Keep open StockDetailModal fresh across timeframe/scan updates
+  // Single effect drives symbol detail fetching and aborts on close/switch
   useEffect(() => {
     if (detailModalOpen) {
       void fetchDetail(selectedSymbol, timeframe);
+    } else {
+      detailAbortRef.current?.abort();
     }
+    return () => {
+      detailAbortRef.current?.abort();
+    };
   }, [selectedSymbol, timeframe, board.scanMeta.scanCount, detailModalOpen, fetchDetail]);
 
   const handleOpenSymbol = (symbol: string) => {
+    setDetail((prev) => (prev?.meta.symbol === symbol ? prev : null));
     setSelectedSymbol(symbol);
     setDetailModalOpen(true);
-    void fetchDetail(symbol, timeframe);
   };
 
   const handleTimeframeChange = (tf: Timeframe) => {
@@ -174,9 +196,6 @@ export function TerminalClient({
         body: JSON.stringify({ action: 'step' }),
       });
       await fetchBoard(timeframe);
-      if (detailModalOpen) {
-        await fetchDetail(selectedSymbol, timeframe);
-      }
     } finally {
       setIsStepping(false);
     }
@@ -209,19 +228,16 @@ export function TerminalClient({
       body: JSON.stringify({ action: 'config', config, cadence }),
     });
     await fetchBoard(timeframe);
-    if (detailModalOpen) {
-      await fetchDetail(selectedSymbol, timeframe);
-    }
   };
 
   const handleImportedCsv = (symbol: string, tf: Timeframe) => {
+    setDetail(null);
     setTimeframe(tf);
     setSelectedSymbol(symbol);
     setSelectedSector('ALL');
     setSearch('');
     setDetailModalOpen(true);
     void fetchBoard(tf);
-    void fetchDetail(symbol, tf);
   };
 
   const handleSortChange = (field: SortField) => {
@@ -339,6 +355,7 @@ export function TerminalClient({
             search={search}
             onSearchChange={setSearch}
             scanMeta={board.scanMeta}
+            sseConnected={sseConnected}
             onSelectSymbol={handleOpenSymbol}
           />
         )}
@@ -377,17 +394,24 @@ export function TerminalClient({
           </div>
         )}
 
-        {/* Institutional Live Feed Strip */}
-        <AlertsRail alerts={board.alerts} onSelectSymbol={handleOpenSymbol} />
+        <AlertsRail
+          alerts={board.alerts}
+          scanMeta={board.scanMeta}
+          sseConnected={sseConnected}
+          onSelectSymbol={handleOpenSymbol}
+        />
       </main>
 
       <StockDetailModal
         open={detailModalOpen}
+        selectedSymbol={selectedSymbol}
         detail={detail}
         rankIndex={selectedRank}
         totalUniverse={board.rows.length}
         loading={loadingDetail}
         theme={theme}
+        scanMeta={board.scanMeta}
+        sseConnected={sseConnected}
         onClose={() => setDetailModalOpen(false)}
         onSelectTimeframe={handleTimeframeChange}
       />

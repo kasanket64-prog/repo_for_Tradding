@@ -1,5 +1,6 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import {
   Activity,
   BarChart3,
@@ -14,7 +15,8 @@ import {
   Table2,
   Upload,
 } from 'lucide-react';
-import type { ScannerCadence, ScanMeta, Timeframe } from '@/lib/smc/types';
+import { getFeedStatus } from '@/lib/market/feed-status';
+import type { ScanMeta, Timeframe } from '@/lib/smc/types';
 
 export type DashboardTab = 'tiles' | 'board' | 'xray' | 'table';
 
@@ -44,12 +46,6 @@ const NAV_TABS: Array<{ id: DashboardTab; label: string; icon: typeof LayoutGrid
   { id: 'table', label: 'All 200', icon: Table2 },
 ];
 
-function formatCadenceLabel(cadence: ScannerCadence): string {
-  if (cadence === 'fast15s') return '15s Live';
-  if (cadence === 'standard60s') return '60s Bar';
-  return 'Paused';
-}
-
 export function TopBar({
   activeTab,
   onTabChange,
@@ -66,24 +62,38 @@ export function TopBar({
   onOpenSettingsModal,
   onOpenBrokerModal,
 }: TopBarProps) {
-  const cadence = scanMeta?.cadence ?? 'fast15s';
-  const isPaused = cadence === 'paused';
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
-  const istTime = scanMeta
-    ? new Date(scanMeta.lastUpdatedAt).toLocaleTimeString('en-IN', {
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: false,
-      })
-    : '--:--';
+  useEffect(() => {
+    const id = setInterval(() => setNowMs(Date.now()), 5000);
+    return () => clearInterval(id);
+  }, []);
+
+  const status = getFeedStatus(scanMeta, sseConnected, nowMs);
+  const isPaused = status.state === 'paused';
+
+  const sourceChipCls =
+    status.state === 'disconnected' || status.state === 'stale'
+      ? 'border-rose-500/40 bg-rose-500/10 text-rose-400'
+      : status.isSimulated
+        ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
+        : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-400';
+
+  const dotCls =
+    status.state === 'connected'
+      ? status.isSimulated
+        ? 'animate-pulse bg-amber-400'
+        : 'animate-pulse bg-emerald-400'
+      : status.state === 'paused'
+        ? 'bg-slate-400'
+        : 'bg-rose-400';
 
   return (
     <header className="sticky top-0 z-30 border-b border-[var(--ob-border)] bg-[var(--ob-bg)]/95 backdrop-blur-md">
-      <div className="mx-auto flex max-w-[1920px] flex-wrap items-center justify-between gap-3 px-4 py-2.5">
+      <div className="mx-auto flex max-w-[1920px] flex-wrap items-center justify-between gap-2.5 px-4 py-2.5">
         {/* Left: Emblem + Brand + Primary View Tabs */}
-        <div className="flex flex-wrap items-center gap-4">
+        <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-2.5">
-            {/* Original 3-bar emerald/crimson OB emblem */}
             <div
               className="flex h-8 w-8 flex-col items-start justify-center gap-[3px] rounded-lg border border-[var(--ob-border)] bg-[var(--ob-panel)] px-1.5"
               aria-hidden="true"
@@ -102,7 +112,7 @@ export function TopBar({
                 </span>
               </div>
               <p className="text-[10px] text-[var(--ob-text-subtle)]">
-                Live Order Blocks &amp; Liquidity
+                Order Blocks &amp; Liquidity Scanner
               </p>
             </div>
           </div>
@@ -111,7 +121,7 @@ export function TopBar({
 
           {/* Main Dashboard View Switcher */}
           <nav
-            className="flex items-center gap-1 rounded-lg border border-[var(--ob-border)] bg-[var(--ob-panel)] p-0.5"
+            className="flex flex-wrap items-center gap-1 rounded-lg border border-[var(--ob-border)] bg-[var(--ob-panel)] p-0.5"
             aria-label="Dashboard views"
           >
             {NAV_TABS.map((tab) => {
@@ -122,13 +132,14 @@ export function TopBar({
                   key={tab.id}
                   type="button"
                   onClick={() => onTabChange(tab.id)}
+                  aria-current={active ? 'page' : undefined}
                   className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-semibold transition ${
                     active
-                      ? 'bg-gradient-to-r from-emerald-500/20 to-cyan-500/20 text-emerald-400 border border-emerald-500/40'
+                      ? 'border border-emerald-500/40 bg-gradient-to-r from-emerald-500/20 to-cyan-500/20 text-emerald-400'
                       : 'border border-transparent text-[var(--ob-text-muted)] hover:text-[var(--ob-text)]'
                   }`}
                 >
-                  <Icon className="h-3.5 w-3.5" />
+                  <Icon className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>{tab.label}</span>
                 </button>
               );
@@ -136,36 +147,36 @@ export function TopBar({
           </nav>
         </div>
 
-        {/* Right: Live Telemetry, Timeframe, Utilities & Theme */}
+        {/* Right: Persistent Data-Source Pill, Timeframe, Refresh & Theme */}
         <div className="flex flex-wrap items-center gap-2">
-          {/* Live Telemetry Pill */}
-          <div className="hidden items-center gap-2 rounded-lg border border-[var(--ob-border)] bg-[var(--ob-panel)] px-2.5 py-1 font-mono text-[11px] xl:flex">
-            <span className="flex items-center gap-1.5">
-              <span
-                className={`h-2 w-2 rounded-full ${
-                  sseConnected && !isPaused
-                    ? 'animate-pulse bg-emerald-400'
-                    : isPaused
-                      ? 'bg-amber-400'
-                      : 'bg-slate-500'
-                }`}
-              />
-              <span className="font-semibold text-emerald-400">
-                {sseConnected ? 'LIVE' : 'POLL'}
-              </span>
-              <span className="tabular-nums text-[var(--ob-text-muted)]">
-                {istTime}
-              </span>
+          {/* Persistent Data-Source & Health Status Badge (always visible across viewports) */}
+          <div
+            className="flex items-center gap-2 rounded-lg border border-[var(--ob-border)] bg-[var(--ob-panel)] px-2.5 py-1 font-mono text-[11px]"
+            role="status"
+            aria-label={`Data source ${status.sourceBadge}, status ${status.stateLabel}, last updated ${status.lastUpdatedLabel} IST`}
+          >
+            <span
+              className={`inline-flex items-center gap-1.5 rounded border px-1.5 py-0.5 text-[10px] font-bold ${sourceChipCls}`}
+            >
+              <span className={`h-1.5 w-1.5 rounded-full ${dotCls}`} />
+              <span>{status.sourceBadge}</span>
             </span>
-            <span className="text-[var(--ob-border)]">•</span>
-            <span className="tabular-nums text-[var(--ob-text-muted)]">
-              200 F&amp;O · {scanMeta ? `${scanMeta.lastScanMs.toFixed(1)}ms` : '--'}
+
+            <span className="font-semibold text-[var(--ob-text-muted)]">
+              {status.stateLabel}
             </span>
-            {scanMeta && (
-              <span className="tabular-nums text-[var(--ob-text-subtle)]">
-                #{scanMeta.scanCount}
+
+            <span className="tabular-nums text-[var(--ob-text-subtle)]">
+              {status.lastUpdatedLabel} IST
+            </span>
+
+            <span className="hidden items-center gap-1.5 text-[var(--ob-text-subtle)] xl:inline-flex">
+              <span>·</span>
+              <span className="tabular-nums">
+                200 F&amp;O · {scanMeta ? `${scanMeta.lastScanMs.toFixed(1)}ms` : '--'}
               </span>
-            )}
+              {scanMeta && <span className="tabular-nums">#{scanMeta.scanCount}</span>}
+            </span>
           </div>
 
           {/* Timeframe Selector */}
@@ -181,6 +192,7 @@ export function TopBar({
                   key={tf}
                   type="button"
                   onClick={() => onTimeframeChange(tf)}
+                  aria-pressed={active}
                   className={`rounded-md px-2.5 py-1 font-mono text-xs font-semibold transition ${
                     active
                       ? 'border border-cyan-500/40 bg-cyan-500/20 text-cyan-300'
@@ -198,36 +210,41 @@ export function TopBar({
             onClick={onStepBar}
             disabled={isStepping}
             className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--ob-border)] bg-[var(--ob-panel)] px-2.5 py-1.5 text-xs font-medium text-[var(--ob-text)] transition hover:border-cyan-500/40 disabled:opacity-50"
+            aria-label="Advance simulation by one candle and rescan"
             title="Advance simulation by 1 candle and rescan all 200 F&O contracts"
           >
-            <StepForward className="h-3.5 w-3.5 text-cyan-400" />
+            <StepForward className="h-3.5 w-3.5 text-cyan-400" aria-hidden="true" />
             <span>{isStepping ? 'Scanning...' : 'Step Bar'}</span>
           </button>
 
           <button
             type="button"
             onClick={onToggleCadence}
+            aria-label={`Scan cadence: ${status.cadenceLabel}. Click to switch.`}
             className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 font-mono text-xs font-medium transition ${
               isPaused
-                ? 'border-amber-500/40 bg-amber-500/10 text-amber-400'
-                : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400'
+                ? 'border-slate-500/40 bg-slate-500/10 text-slate-300'
+                : status.isSimulated
+                  ? 'border-amber-500/35 bg-amber-500/10 text-amber-300'
+                  : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400'
             }`}
-            title="Cycle live cadence (15s Live -> 60s Bar -> Paused)"
+            title="Cycle scan cadence (15s -> 60s Bar -> Paused)"
           >
             {isPaused ? (
-              <Play className="h-3.5 w-3.5" />
+              <Play className="h-3.5 w-3.5" aria-hidden="true" />
             ) : (
-              <Pause className="h-3.5 w-3.5" />
+              <Pause className="h-3.5 w-3.5" aria-hidden="true" />
             )}
-            <span className="hidden sm:inline">{formatCadenceLabel(cadence)}</span>
+            <span className="hidden sm:inline">{status.cadenceLabel}</span>
           </button>
 
           <button
             type="button"
             onClick={onOpenCsvModal}
+            aria-label="Import OHLCV CSV"
             className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--ob-border)] bg-[var(--ob-panel)] px-2.5 py-1.5 text-xs font-medium text-[var(--ob-text)] transition hover:border-emerald-500/40"
           >
-            <Upload className="h-3.5 w-3.5 text-emerald-400" />
+            <Upload className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
             <span className="hidden md:inline">CSV Import</span>
           </button>
 
@@ -238,7 +255,7 @@ export function TopBar({
             aria-label="Scanner Settings"
             title="SMC Scanner Parameters"
           >
-            <Settings2 className="h-3.5 w-3.5 text-[var(--ob-text-muted)]" />
+            <Settings2 className="h-3.5 w-3.5 text-[var(--ob-text-muted)]" aria-hidden="true" />
           </button>
 
           <button
@@ -248,7 +265,7 @@ export function TopBar({
             aria-label="Broker API Blueprints"
             title="Connect Broker WebSocket Feeds"
           >
-            <Cable className="h-3.5 w-3.5 text-amber-400" />
+            <Cable className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
           </button>
 
           {/* Dark / Light Theme Pill Toggle */}
@@ -266,7 +283,7 @@ export function TopBar({
                   : 'text-[var(--ob-text-subtle)]'
               }`}
             >
-              <Sun className="h-3.5 w-3.5" />
+              <Sun className="h-3.5 w-3.5" aria-hidden="true" />
             </span>
             <span
               className={`rounded-full p-1 ${
@@ -275,14 +292,14 @@ export function TopBar({
                   : 'text-[var(--ob-text-subtle)]'
               }`}
             >
-              <Moon className="h-3.5 w-3.5" />
+              <Moon className="h-3.5 w-3.5" aria-hidden="true" />
             </span>
           </button>
         </div>
       </div>
 
-      {/* Slim animated live-refresh progress ribbon */}
-      {!isPaused && (
+      {/* Slim animated refresh progress ribbon only when connected and active */}
+      {status.state === 'connected' && (
         <div className="relative h-[2px] w-full overflow-hidden bg-[var(--ob-border)]/40">
           <div className="ob-refresh-bar h-full w-1/3 bg-gradient-to-r from-transparent via-emerald-400 to-cyan-400 opacity-80" />
         </div>

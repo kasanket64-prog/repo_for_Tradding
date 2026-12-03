@@ -1,22 +1,41 @@
 'use client';
 
 import { BellRing } from 'lucide-react';
-import type { ScannerAlert } from '@/lib/smc/types';
+import { getFeedStatus } from '@/lib/market/feed-status';
+import type { ScanMeta, ScannerAlert } from '@/lib/smc/types';
 
 interface AlertsRailProps {
   alerts: ScannerAlert[];
+  scanMeta: ScanMeta | null;
+  sseConnected: boolean;
   onSelectSymbol: (symbol: string) => void;
 }
 
-export function AlertsRail({ alerts, onSelectSymbol }: AlertsRailProps) {
+export function AlertsRail({
+  alerts,
+  scanMeta,
+  sseConnected,
+  onSelectSymbol,
+}: AlertsRailProps) {
+  const status = getFeedStatus(scanMeta, sseConnected);
+
   return (
     <div className="rounded-xl border border-[var(--ob-border)] bg-[var(--ob-panel)]">
-      <div className="flex items-center justify-between border-b border-[var(--ob-border)] px-3.5 py-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--ob-border)] px-3.5 py-2">
         <div className="flex items-center gap-2">
-          <BellRing className="h-3.5 w-3.5 text-amber-400" />
+          <BellRing className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
           <h3 className="text-xs font-bold uppercase tracking-wider text-[var(--ob-text)]">
-            Live Institutional Feed
+            {status.alertsHeading}
           </h3>
+          <span
+            className={`rounded border px-1.5 py-0.2 font-mono text-[9px] font-bold ${
+              status.isSimulated
+                ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
+                : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-400'
+            }`}
+          >
+            {status.sourceBadge}
+          </span>
         </div>
         <span className="font-mono text-[10px] text-[var(--ob-text-subtle)]">
           {alerts.length} recent events · Click to inspect
@@ -25,7 +44,7 @@ export function AlertsRail({ alerts, onSelectSymbol }: AlertsRailProps) {
 
       {alerts.length === 0 ? (
         <div className="px-3 py-5 text-center font-mono text-xs text-[var(--ob-text-muted)]">
-          Waiting for live OB retests, liquidity sweeps, or CHoCH breaks...
+          Waiting for OB retests, liquidity sweeps, or CHoCH breaks...
         </div>
       ) : (
         <div className="grid max-h-44 grid-cols-1 gap-px overflow-y-auto bg-[var(--ob-border)]/40 md:grid-cols-2 xl:grid-cols-4">

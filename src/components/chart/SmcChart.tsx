@@ -361,6 +361,7 @@ export function SmcChart({
                 ? 'border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-400'
                 : 'border-[#1c2536] bg-[#0a0f18] text-slate-300 hover:border-slate-500'
             }`}
+            aria-label={expanded ? 'Exit fullscreen chart' : 'Expand chart'}
             title={expanded ? 'Exit fullscreen chart' : 'Expand chart'}
           >
             {expanded ? (

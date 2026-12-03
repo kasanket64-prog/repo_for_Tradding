@@ -1,6 +1,7 @@
 'use client';
 
 import { ArrowDownRight, ArrowUpRight, Search, X } from 'lucide-react';
+import { getFeedStatus } from '@/lib/market/feed-status';
 import type { BoardRow, ScanMeta, SectorSummary } from '@/lib/smc/types';
 
 interface DualStrengthBoardProps {
@@ -11,6 +12,7 @@ interface DualStrengthBoardProps {
   search: string;
   onSearchChange: (val: string) => void;
   scanMeta: ScanMeta | null;
+  sseConnected: boolean;
   onSelectSymbol: (symbol: string) => void;
 }
 
@@ -39,9 +41,9 @@ function StrengthColumn({
             }`}
           >
             {isBull ? (
-              <ArrowUpRight className="h-4 w-4" />
+              <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
             ) : (
-              <ArrowDownRight className="h-4 w-4" />
+              <ArrowDownRight className="h-4 w-4" aria-hidden="true" />
             )}
           </span>
           <h3 className="text-sm font-bold text-[var(--ob-text)]">{title}</h3>
@@ -65,7 +67,6 @@ function StrengthColumn({
 
             return (
               <div key={row.symbol} className="flex items-center gap-2.5">
-                {/* Outside rank label */}
                 <span
                   className={`w-6 shrink-0 text-right font-mono text-xs font-bold tabular-nums ${
                     isFirst
@@ -109,7 +110,6 @@ function StrengthColumn({
                       )}
                     </div>
 
-                    {/* Horizontal strength fill bar */}
                     <div className="mt-1.5 flex items-center gap-2">
                       <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-800/60">
                         <div
@@ -158,6 +158,7 @@ export function DualStrengthBoard({
   search,
   onSearchChange,
   scanMeta,
+  sseConnected,
   onSelectSymbol,
 }: DualStrengthBoardProps) {
   const q = search.trim().toLowerCase();
@@ -183,28 +184,42 @@ export function DualStrengthBoard({
     .filter((r) => r.direction === 'bearish')
     .slice(0, 20);
 
-  const timeLabel = scanMeta
-    ? new Date(scanMeta.lastUpdatedAt).toLocaleTimeString('en-IN', {
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-        hour12: false,
-      })
-    : '--:--:--';
+  const status = getFeedStatus(scanMeta, sseConnected);
+  const badgeCls =
+    status.state === 'disconnected' || status.state === 'stale'
+      ? 'border-rose-500/40 bg-rose-500/10 text-rose-400'
+      : status.isSimulated
+        ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
+        : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-400';
+
+  const dotCls =
+    status.state === 'connected'
+      ? status.isSimulated
+        ? 'animate-pulse bg-amber-400'
+        : 'animate-pulse bg-emerald-400'
+      : status.state === 'paused'
+        ? 'bg-slate-400'
+        : 'bg-rose-400';
 
   return (
     <div className="space-y-4">
-      {/* Live Status & Filter Bar */}
+      {/* Status & Filter Bar */}
       <div className="overflow-hidden rounded-xl border border-[var(--ob-border)] bg-[var(--ob-panel)]">
-        <div className="relative h-[2px] w-full overflow-hidden bg-[var(--ob-border)]/40">
-          <div className="ob-refresh-bar h-full w-1/3 bg-gradient-to-r from-emerald-400 via-cyan-400 to-rose-400" />
-        </div>
+        {status.state === 'connected' && (
+          <div className="relative h-[2px] w-full overflow-hidden bg-[var(--ob-border)]/40">
+            <div className="ob-refresh-bar h-full w-1/3 bg-gradient-to-r from-emerald-400 via-cyan-400 to-rose-400" />
+          </div>
+        )}
 
         <div className="flex flex-wrap items-center justify-between gap-3 p-3">
-          <div className="flex items-center gap-3">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-emerald-400">
-              <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-400" />
-              LIVE · {timeLabel} IST
+          <div className="flex flex-wrap items-center gap-3">
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 font-mono text-[11px] font-semibold ${badgeCls}`}
+            >
+              <span className={`h-2 w-2 rounded-full ${dotCls}`} />
+              <span>
+                {status.sourceBadge} · {status.stateLabel} · {status.lastUpdatedLabel} IST
+              </span>
             </span>
             <span className="font-mono text-xs text-[var(--ob-text-muted)]">
               Intraday Strength Board — Top 20 Bullish vs Top 20 Bearish
@@ -213,11 +228,15 @@ export function DualStrengthBoard({
 
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative w-56">
-              <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[var(--ob-text-subtle)]" />
+              <Search
+                className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[var(--ob-text-subtle)]"
+                aria-hidden="true"
+              />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => onSearchChange(e.target.value)}
+                aria-label="Search symbol or sector"
                 placeholder="Search symbol..."
                 className="w-full rounded-lg border border-[var(--ob-border)] bg-[var(--ob-bg)] py-1.5 pl-8 pr-7 font-mono text-xs text-[var(--ob-text)] placeholder-[var(--ob-text-subtle)] focus:border-cyan-500/50 focus:outline-none"
               />
@@ -225,9 +244,10 @@ export function DualStrengthBoard({
                 <button
                   type="button"
                   onClick={() => onSearchChange('')}
+                  aria-label="Clear search"
                   className="absolute right-2 top-2 text-[var(--ob-text-subtle)] hover:text-[var(--ob-text)]"
                 >
-                  <X className="h-3.5 w-3.5" />
+                  <X className="h-3.5 w-3.5" aria-hidden="true" />
                 </button>
               )}
             </div>
