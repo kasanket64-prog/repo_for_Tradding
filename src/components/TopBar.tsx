@@ -4,7 +4,10 @@ import { useEffect, useState } from 'react';
 import {
   Activity,
   BarChart3,
+  Bell,
+  Briefcase,
   Cable,
+  FlaskConical,
   LayoutGrid,
   Moon,
   Pause,
@@ -14,11 +17,21 @@ import {
   Sun,
   Table2,
   Upload,
+  UserCheck,
 } from 'lucide-react';
+import type { PublicUser } from '@/lib/db/repositories';
 import { getFeedStatus } from '@/lib/market/feed-status';
+import type { NseSessionStatus } from '@/lib/market/nse-hours';
 import type { ScanMeta, Timeframe } from '@/lib/smc/types';
 
-export type DashboardTab = 'tiles' | 'board' | 'xray' | 'table';
+export type DashboardTab =
+  | 'tiles'
+  | 'board'
+  | 'xray'
+  | 'table'
+  | 'backtest'
+  | 'alerts'
+  | 'portfolio';
 
 interface TopBarProps {
   activeTab: DashboardTab;
@@ -29,12 +42,15 @@ interface TopBarProps {
   sseConnected: boolean;
   isStepping: boolean;
   theme: 'dark' | 'light';
+  user?: PublicUser | null;
+  nseSession?: NseSessionStatus | null;
   onToggleTheme: () => void;
   onStepBar: () => void;
   onToggleCadence: () => void;
   onOpenCsvModal: () => void;
   onOpenSettingsModal: () => void;
   onOpenBrokerModal: () => void;
+  onOpenAuthModal?: () => void;
 }
 
 const TIMEFRAMES: Timeframe[] = ['1m', '5m', '15m', '1h'];
@@ -44,6 +60,9 @@ const NAV_TABS: Array<{ id: DashboardTab; label: string; icon: typeof LayoutGrid
   { id: 'board', label: 'Strength Board', icon: Activity },
   { id: 'xray', label: 'Market X-Ray', icon: BarChart3 },
   { id: 'table', label: 'All 200', icon: Table2 },
+  { id: 'backtest', label: 'Backtest Lab', icon: FlaskConical },
+  { id: 'alerts', label: 'Alerts', icon: Bell },
+  { id: 'portfolio', label: 'Portfolio', icon: Briefcase },
 ];
 
 export function TopBar({
@@ -55,12 +74,15 @@ export function TopBar({
   sseConnected,
   isStepping,
   theme,
+  user = null,
+  nseSession = null,
   onToggleTheme,
   onStepBar,
   onToggleCadence,
   onOpenCsvModal,
   onOpenSettingsModal,
   onOpenBrokerModal,
+  onOpenAuthModal,
 }: TopBarProps) {
   const [nowMs, setNowMs] = useState(() => Date.now());
 
@@ -263,10 +285,26 @@ export function TopBar({
             onClick={onOpenBrokerModal}
             className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--ob-border)] bg-[var(--ob-panel)] px-2 py-1.5 text-xs font-medium text-[var(--ob-text)] transition hover:border-amber-500/40"
             aria-label="Broker API Blueprints"
-            title="Connect Broker WebSocket Feeds"
+            title={nseSession ? `Live Feed Readiness (${nseSession.label})` : 'Connect Broker WebSocket Feeds'}
           >
             <Cable className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
           </button>
+
+          {onOpenAuthModal && (
+            <button
+              type="button"
+              onClick={onOpenAuthModal}
+              aria-label={user ? `Manage account ${user.name}` : 'Sign in or create account'}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 font-mono text-xs font-semibold transition ${
+                user
+                  ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                  : 'border-[var(--ob-border)] bg-[var(--ob-panel)] text-[var(--ob-text)] hover:border-cyan-500/40'
+              }`}
+            >
+              <UserCheck className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>{user ? user.name : 'Sign In'}</span>
+            </button>
+          )}
 
           {/* Dark / Light Theme Pill Toggle */}
           <button

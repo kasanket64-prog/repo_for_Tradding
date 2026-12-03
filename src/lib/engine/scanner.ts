@@ -1,5 +1,6 @@
 import { parseOhlcvCsv } from '@/lib/adapters/csv';
 import { SimulatedNseFnoAdapter } from '@/lib/adapters/simulator';
+import { evaluateAllUserRulesOnScan } from '@/lib/alerts/background-evaluator';
 import { analyzeSmc } from '@/lib/smc/detector';
 import { buildBoardRow } from '@/lib/smc/scoring';
 import {
@@ -75,8 +76,10 @@ export class OrderBlockScannerEngine {
   private lastUpdatedAt = Date.now();
   private timer: ReturnType<typeof setInterval> | null = null;
   private tickCycle = 0;
+  private readonly enableBackgroundAlerts: boolean;
 
-  constructor() {
+  constructor(options: { enableBackgroundAlerts?: boolean } = {}) {
+    this.enableBackgroundAlerts = Boolean(options.enableBackgroundAlerts);
     this.computeTimeframe('5m', true);
     this.startTimer();
   }
@@ -497,7 +500,16 @@ export class OrderBlockScannerEngine {
       activeTimeframes.push('5m');
     }
     for (const tf of activeTimeframes) {
-      this.computeTimeframe(tf);
+      const snap = this.computeTimeframe(tf);
+      if (this.enableBackgroundAlerts) {
+        void evaluateAllUserRulesOnScan(
+          snap.rows,
+          tf,
+          this.getScanMeta().adapterMode !== 'broker',
+        ).catch(() => {
+          // Non-fatal background alert failure
+        });
+      }
     }
 
     this.broadcast();
@@ -614,7 +626,9 @@ const globalForScanner = globalThis as typeof globalThis & {
 
 export function getScannerEngine(): OrderBlockScannerEngine {
   if (!globalForScanner.__orderBlockScanner) {
-    globalForScanner.__orderBlockScanner = new OrderBlockScannerEngine();
+    globalForScanner.__orderBlockScanner = new OrderBlockScannerEngine({
+      enableBackgroundAlerts: process.env.ORDERBLOCK_DISABLE_BG_ALERTS !== 'true',
+    });
   }
   return globalForScanner.__orderBlockScanner;
 }

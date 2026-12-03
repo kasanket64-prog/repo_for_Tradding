@@ -16,6 +16,7 @@ import {
   Minimize2,
   RotateCcw,
 } from 'lucide-react';
+import { formatTechnicalState } from '@/lib/compliance/sebi';
 import type { Candle, SmcAnalysis } from '@/lib/smc/types';
 import { SmcZoneOverlayPrimitive } from './SmcPrimitives';
 
@@ -189,6 +190,7 @@ export function SmcChart({
 
     if (showSignals && analysis.tradeSignals) {
       for (const sig of analysis.tradeSignals) {
+        const sigState = formatTechnicalState(sig.action);
         mergedMarkers.push({
           time: sig.time as Time,
           position: sig.action === 'BUY' ? 'belowBar' : 'aboveBar',
@@ -204,7 +206,7 @@ export function SmcChart({
               : sig.action === 'SELL'
                 ? 'arrowDown'
                 : 'circle',
-          text: sig.action,
+          text: sigState.shortMarker,
         });
       }
     }
@@ -252,6 +254,7 @@ export function SmcChart({
 
   const isLight = theme === 'light';
   const plan = analysis.tradePlan;
+  const planState = formatTechnicalState(plan.action);
 
   const planBadgeCls =
     plan.action === 'BUY'
@@ -282,10 +285,11 @@ export function SmcChart({
       {/* Layer Toggle Bar */}
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-1.5">
-          {/* Dedicated Buy / Sell / Hold Projection Toggle */}
+          {/* Dedicated Setup Zones Toggle */}
           <button
             type="button"
             onClick={() => setShowSignals((prev) => !prev)}
+            aria-pressed={showSignals}
             className={`inline-flex items-center gap-1 rounded border px-2 py-0.5 font-mono text-[10px] font-bold transition ${
               showSignals
                 ? plan.action === 'BUY'
@@ -298,8 +302,8 @@ export function SmcChart({
                   : 'border-[#1c2536] bg-[#0a0f18] text-slate-500 hover:text-slate-300'
             }`}
           >
-            <Compass className="h-3 w-3" />
-            <span>Buy / Sell / Hold</span>
+            <Compass className="h-3 w-3" aria-hidden="true" />
+            <span>Setup Zones</span>
           </button>
 
           {(
@@ -384,7 +388,7 @@ export function SmcChart({
               <span
                 className={`rounded border px-2 py-0.5 font-mono text-xs font-extrabold tracking-wide ${planBadgeCls}`}
               >
-                {plan.action}
+                {planState.badge}
               </span>
               <span className="rounded bg-[var(--ob-pill-bg)] px-1.5 py-0.5 font-mono text-[10px] font-semibold tabular-nums text-[var(--ob-text)]">
                 Confidence {plan.confidence}%
@@ -395,7 +399,7 @@ export function SmcChart({
             </div>
 
             <span className="font-mono text-[10px] text-[var(--ob-text-subtle)]">
-              Rule-based SMC technical projection · Not financial advice
+              Objective SMC technical scanner · Educational analytics only · Not SEBI investment advice
             </span>
           </div>
 
@@ -413,19 +417,19 @@ export function SmcChart({
 
             <div className="flex flex-wrap items-center gap-3 font-mono text-[11px] tabular-nums">
               <span className="text-[var(--ob-text-muted)]">
-                Entry{' '}
+                Ref Zone{' '}
                 <strong className="text-[var(--ob-text)]">
                   ₹{plan.entryZone.low.toFixed(1)}–₹{plan.entryZone.high.toFixed(1)}
                 </strong>
               </span>
               <span className="text-rose-400">
-                SL <strong>₹{plan.stopLoss.toFixed(1)}</strong>
+                Invalidation <strong>₹{plan.stopLoss.toFixed(1)}</strong>
               </span>
               <span className="text-emerald-400">
-                TP1 <strong>₹{plan.tp1.toFixed(1)}</strong>
+                Ref T1 <strong>₹{plan.tp1.toFixed(1)}</strong>
               </span>
               <span className="text-emerald-300">
-                TP2 <strong>₹{plan.tp2.toFixed(1)}</strong>
+                Ref T2 <strong>₹{plan.tp2.toFixed(1)}</strong>
               </span>
               <span className="text-amber-400">
                 R:R <strong>1:{plan.riskReward.toFixed(1)}</strong>

@@ -596,7 +596,7 @@ export class SmcZoneOverlayPrimitive implements ISeriesPrimitive<Time> {
             x1: anchorX,
             y: yTp1,
             stroke: '#10b981',
-            label: `TP1 ₹${this.tradePlan.tp1.toFixed(2)}`,
+            label: `REF T1 ₹${this.tradePlan.tp1.toFixed(2)}`,
           });
         }
         if (yTp2 !== null) {
@@ -604,7 +604,7 @@ export class SmcZoneOverlayPrimitive implements ISeriesPrimitive<Time> {
             x1: anchorX,
             y: yTp2,
             stroke: '#34d399',
-            label: `TP2 ₹${this.tradePlan.tp2.toFixed(2)}`,
+            label: `REF T2 ₹${this.tradePlan.tp2.toFixed(2)}`,
           });
         }
         if (ySl !== null) {
@@ -612,7 +612,7 @@ export class SmcZoneOverlayPrimitive implements ISeriesPrimitive<Time> {
             x1: anchorX,
             y: ySl,
             stroke: '#f43f5e',
-            label: `SL ₹${this.tradePlan.stopLoss.toFixed(2)}`,
+            label: `INV ₹${this.tradePlan.stopLoss.toFixed(2)}`,
           });
         }
 
@@ -638,7 +638,7 @@ export class SmcZoneOverlayPrimitive implements ISeriesPrimitive<Time> {
             x1: anchorX,
             y: yHold,
             stroke: '#f59e0b',
-            label: 'HOLD · WAIT FOR ZONE',
+            label: 'NEUTRAL · WAIT FOR ZONE',
           });
         }
       }

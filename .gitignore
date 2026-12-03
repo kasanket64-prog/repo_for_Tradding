@@ -12,6 +12,10 @@ tsconfig.tsbuildinfo
 .env
 .env*.local
 
+# Local SQLite database
+data/
+*.sqlite*
+
 # Logs & OS files
 *.log
 npm-debug.log*

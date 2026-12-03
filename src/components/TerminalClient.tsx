@@ -1,6 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { PublicUser, WatchlistItem } from '@/lib/db/repositories';
+import type { NseSessionStatus } from '@/lib/market/nse-hours';
 import {
   DEFAULT_SCANNER_CONFIG,
   type BoardResponse,
@@ -10,12 +12,17 @@ import {
   type SymbolDetailResponse,
   type Timeframe,
 } from '@/lib/smc/types';
+import { AlertsCenter } from './AlertsCenter';
 import { AlertsRail } from './AlertsRail';
+import { AuthModal } from './AuthModal';
+import { BacktestLab } from './BacktestLab';
 import { BrokerModal } from './BrokerModal';
+import { ComplianceFooter } from './ComplianceFooter';
 import { CsvImportModal } from './CsvImportModal';
 import { DualStrengthBoard } from './DualStrengthBoard';
 import { MarketXRay } from './MarketXRay';
 import { ObTileGrid, type TileSignalFilter } from './ObTileGrid';
+import { PaperPortfolioView } from './PaperPortfolioView';
 import { SettingsModal } from './SettingsModal';
 import { StockDetailModal } from './StockDetailModal';
 import {
@@ -64,6 +71,13 @@ export function TerminalClient({
   const [csvModalOpen, setCsvModalOpen] = useState(false);
   const [settingsModalOpen, setSettingsModalOpen] = useState(false);
   const [brokerModalOpen, setBrokerModalOpen] = useState(false);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+
+  // SaaS User, Watchlist & NSE Session State
+  const [user, setUser] = useState<PublicUser | null>(null);
+  const [watchlistItems, setWatchlistItems] = useState<WatchlistItem[]>([]);
+  const [watchlistOnly, setWatchlistOnly] = useState(false);
+  const [nseSession, setNseSession] = useState<NseSessionStatus | null>(null);
 
   // Race-safe detail request tracking
   const detailAbortRef = useRef<AbortController | null>(null);
@@ -78,6 +92,53 @@ export function TerminalClient({
       root.classList.remove('dark');
     }
   }, [theme]);
+
+  const loadWatchlist = useCallback(async () => {
+    try {
+      const res = await fetch('/api/watchlist', { cache: 'no-store' });
+      if (res.ok) {
+        const json = (await res.json()) as {
+          authenticated?: boolean;
+          items?: WatchlistItem[];
+        };
+        setWatchlistItems(json.authenticated && Array.isArray(json.items) ? json.items : []);
+      }
+    } catch {
+      // Ignore transient watchlist error
+    }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch('/api/auth/me', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { user?: PublicUser | null } | null) => {
+        if (!cancelled && data) {
+          setUser(data.user ?? null);
+          if (data.user) {
+            void loadWatchlist();
+          }
+        }
+      })
+      .catch(() => {
+        // Ignore guest session fetch error
+      });
+
+    fetch('/api/market-status', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { nseSession?: NseSessionStatus } | null) => {
+        if (!cancelled && data?.nseSession) {
+          setNseSession(data.nseSession);
+        }
+      })
+      .catch(() => {
+        // Ignore market status error
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [loadWatchlist]);
 
   const fetchBoard = useCallback(async (tf: Timeframe) => {
     setLoadingBoard(true);
@@ -310,6 +371,51 @@ export function TerminalClient({
     return idx >= 0 ? idx + 1 : 1;
   }, [board.rows, selectedSymbol]);
 
+  const watchlistSet = useMemo(
+    () => new Set(watchlistItems.map((i) => i.symbol)),
+    [watchlistItems],
+  );
+
+  const universeSymbols = useMemo(
+    () => board.rows.map((r) => r.symbol).sort(),
+    [board.rows],
+  );
+
+  const handleAuthChange = (nextUser: PublicUser | null) => {
+    setUser(nextUser);
+    if (nextUser) {
+      void loadWatchlist();
+    } else {
+      setWatchlistItems([]);
+      setWatchlistOnly(false);
+    }
+  };
+
+  const handleToggleWatchlist = async (sym: string) => {
+    if (!user) {
+      setAuthModalOpen(true);
+      return;
+    }
+
+    const exists = watchlistSet.has(sym);
+    const res = exists
+      ? await fetch(`/api/watchlist?symbol=${encodeURIComponent(sym)}`, {
+          method: 'DELETE',
+        })
+      : await fetch('/api/watchlist', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ symbol: sym }),
+        });
+
+    if (res.ok) {
+      const data = (await res.json()) as { items?: WatchlistItem[] };
+      if (Array.isArray(data.items)) {
+        setWatchlistItems(data.items);
+      }
+    }
+  };
+
   return (
     <div className="ob-ambient-bg flex min-h-screen flex-col bg-[var(--ob-bg)]">
       <TopBar
@@ -321,12 +427,15 @@ export function TerminalClient({
         sseConnected={sseConnected}
         isStepping={isStepping}
         theme={theme}
+        user={user}
+        nseSession={nseSession}
         onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
         onStepBar={() => void handleStepBar()}
         onToggleCadence={() => void handleToggleCadence()}
         onOpenCsvModal={() => setCsvModalOpen(true)}
         onOpenSettingsModal={() => setSettingsModalOpen(true)}
         onOpenBrokerModal={() => setBrokerModalOpen(true)}
+        onOpenAuthModal={() => setAuthModalOpen(true)}
       />
 
       <main className="mx-auto flex w-full max-w-[1920px] flex-1 flex-col gap-4 px-4 py-4">
@@ -342,6 +451,15 @@ export function TerminalClient({
             onSignalChange={setTileSignalFilter}
             tileLimit={tileLimit}
             onTileLimitChange={setTileLimit}
+            watchlistSymbols={watchlistSet}
+            watchlistOnly={watchlistOnly}
+            onToggleWatchlistOnly={() => {
+              if (!user && !watchlistOnly) {
+                setAuthModalOpen(true);
+                return;
+              }
+              setWatchlistOnly((w) => !w);
+            }}
             onSelectSymbol={handleOpenSymbol}
           />
         )}
@@ -394,13 +512,45 @@ export function TerminalClient({
           </div>
         )}
 
-        <AlertsRail
-          alerts={board.alerts}
-          scanMeta={board.scanMeta}
-          sseConnected={sseConnected}
-          onSelectSymbol={handleOpenSymbol}
-        />
+        {activeTab === 'backtest' && (
+          <BacktestLab
+            symbols={universeSymbols}
+            initialSymbol={selectedSymbol}
+            initialTimeframe={timeframe}
+          />
+        )}
+
+        {activeTab === 'alerts' && (
+          <AlertsCenter
+            user={user}
+            symbols={universeSymbols}
+            timeframe={timeframe}
+            onOpenAuthModal={() => setAuthModalOpen(true)}
+          />
+        )}
+
+        {activeTab === 'portfolio' && (
+          <PaperPortfolioView
+            user={user}
+            rows={board.rows}
+            onSelectSymbol={handleOpenSymbol}
+            onOpenAuthModal={() => setAuthModalOpen(true)}
+          />
+        )}
+
+        {activeTab !== 'backtest' &&
+          activeTab !== 'alerts' &&
+          activeTab !== 'portfolio' && (
+            <AlertsRail
+              alerts={board.alerts}
+              scanMeta={board.scanMeta}
+              sseConnected={sseConnected}
+              onSelectSymbol={handleOpenSymbol}
+            />
+          )}
       </main>
+
+      <ComplianceFooter scanMeta={board.scanMeta} nseSession={nseSession} />
 
       <StockDetailModal
         open={detailModalOpen}
@@ -412,6 +562,10 @@ export function TerminalClient({
         theme={theme}
         scanMeta={board.scanMeta}
         sseConnected={sseConnected}
+        user={user}
+        isWatchlisted={watchlistSet.has(selectedSymbol)}
+        onToggleWatchlist={(sym) => void handleToggleWatchlist(sym)}
+        onOpenAuthModal={() => setAuthModalOpen(true)}
         onClose={() => setDetailModalOpen(false)}
         onSelectTimeframe={handleTimeframeChange}
       />
@@ -434,6 +588,14 @@ export function TerminalClient({
       <BrokerModal
         open={brokerModalOpen}
         onClose={() => setBrokerModalOpen(false)}
+      />
+
+      <AuthModal
+        open={authModalOpen}
+        user={user}
+        watchlistCount={watchlistItems.length}
+        onClose={() => setAuthModalOpen(false)}
+        onAuthChange={handleAuthChange}
       />
     </div>
   );

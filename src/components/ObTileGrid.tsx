@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowDownRight, ArrowUpRight, Search, X } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, Search, Star, X } from 'lucide-react';
 import type { BoardRow, SectorSummary } from '@/lib/smc/types';
 
 export type TileSignalFilter = 'all' | 'retest' | 'sweep' | 'fvg';
@@ -16,16 +16,21 @@ interface ObTileGridProps {
   onSignalChange: (val: TileSignalFilter) => void;
   tileLimit: number;
   onTileLimitChange: (limit: number) => void;
+  watchlistSymbols?: Set<string>;
+  watchlistOnly?: boolean;
+  onToggleWatchlistOnly?: () => void;
   onSelectSymbol: (symbol: string) => void;
 }
 
 function ObHeatmapTile({
   row,
   rank,
+  starred = false,
   onClick,
 }: {
   row: BoardRow;
   rank: number;
+  starred?: boolean;
   onClick: () => void;
 }) {
   const isBull = row.direction === 'bullish';
@@ -89,6 +94,12 @@ function ObHeatmapTile({
               <span className="truncate font-mono text-xs font-bold text-[var(--ob-text)]">
                 {row.symbol}
               </span>
+              {starred && (
+                <Star
+                  className="h-3 w-3 shrink-0 fill-amber-400 text-amber-400"
+                  aria-label="Starred in watchlist"
+                />
+              )}
               {row.isCustomCsv && (
                 <span className="rounded bg-amber-500/20 px-1 font-mono text-[9px] font-semibold text-amber-400">
                   CSV
@@ -219,11 +230,17 @@ export function ObTileGrid({
   onSignalChange,
   tileLimit,
   onTileLimitChange,
+  watchlistSymbols,
+  watchlistOnly = false,
+  onToggleWatchlistOnly,
   onSelectSymbol,
 }: ObTileGridProps) {
   const q = search.trim().toLowerCase();
 
   const filtered = rows.filter((r) => {
+    if (watchlistOnly && watchlistSymbols && !watchlistSymbols.has(r.symbol)) {
+      return false;
+    }
     if (q) {
       const hit =
         r.symbol.toLowerCase().includes(q) ||
@@ -294,7 +311,7 @@ export function ObTileGrid({
             ))}
           </select>
 
-          <div className="flex items-center gap-1">
+          <div className="flex flex-wrap items-center gap-1">
             {(
               [
                 ['all', 'All Setups'],
@@ -316,6 +333,26 @@ export function ObTileGrid({
                 {label}
               </button>
             ))}
+
+            {onToggleWatchlistOnly && (
+              <button
+                type="button"
+                onClick={onToggleWatchlistOnly}
+                aria-pressed={watchlistOnly}
+                aria-label="Filter tiles to saved watchlist symbols only"
+                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
+                  watchlistOnly
+                    ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
+                    : 'border-[var(--ob-border)] bg-[var(--ob-bg)] text-[var(--ob-text-muted)] hover:text-[var(--ob-text)]'
+                }`}
+              >
+                <Star
+                  className={`h-3 w-3 ${watchlistOnly ? 'fill-amber-400 text-amber-400' : ''}`}
+                  aria-hidden="true"
+                />
+                <span>Watchlist ({watchlistSymbols?.size ?? 0})</span>
+              </button>
+            )}
           </div>
         </div>
 
@@ -368,6 +405,7 @@ export function ObTileGrid({
                 key={row.symbol}
                 row={row}
                 rank={idx + 1}
+                starred={watchlistSymbols?.has(row.symbol)}
                 onClick={() => onSelectSymbol(row.symbol)}
               />
             ))}
@@ -402,6 +440,7 @@ export function ObTileGrid({
                 key={row.symbol}
                 row={row}
                 rank={idx + 1}
+                starred={watchlistSymbols?.has(row.symbol)}
                 onClick={() => onSelectSymbol(row.symbol)}
               />
             ))}

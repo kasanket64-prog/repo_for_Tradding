@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, RefreshCw, ShieldAlert } from 'lucide-react';
+import type { PublicUser } from '@/lib/db/repositories';
 import {
   closePaperOptionTrade,
   loadPaperPositions,
@@ -21,6 +22,8 @@ interface OptionsChainTabProps {
   timeframe: Timeframe;
   row: BoardRow;
   scanCount: number;
+  user?: PublicUser | null;
+  onOpenAuthModal?: () => void;
 }
 
 function formatInr(value: number): string {
@@ -35,6 +38,8 @@ export function OptionsChainTab({
   timeframe,
   row,
   scanCount,
+  user = null,
+  onOpenAuthModal,
 }: OptionsChainTabProps) {
   const [chain, setChain] = useState<OptionChainResponse | null>(null);
   const [selectedExpiry, setSelectedExpiry] = useState<string>('');
@@ -50,15 +55,36 @@ export function OptionsChainTab({
   const reqIdRef = useRef(0);
 
   useEffect(() => {
-    setPositions(loadPaperPositions());
-    setHydrated(true);
-  }, []);
+    let cancelled = false;
+    if (user) {
+      fetch('/api/paper-trades', { cache: 'no-store' })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data: { authenticated?: boolean; positions?: PaperOptionPosition[] } | null) => {
+          if (!cancelled && data?.positions) {
+            setPositions(data.positions);
+            setHydrated(true);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            setPositions(loadPaperPositions());
+            setHydrated(true);
+          }
+        });
+    } else {
+      setPositions(loadPaperPositions());
+      setHydrated(true);
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
 
   useEffect(() => {
-    if (hydrated) {
+    if (hydrated && !user) {
       savePaperPositions(positions);
     }
-  }, [positions, hydrated]);
+  }, [positions, hydrated, user]);
 
   // Reset chain & expiry whenever symbol changes so stale data never appears
   useEffect(() => {
@@ -133,8 +159,34 @@ export function OptionsChainTab({
     return row.direction === 'bullish' ? atmRow.call : atmRow.put;
   }, [chain, selectedKey, row.direction]);
 
-  const handlePaperBuy = () => {
+  const handlePaperBuy = async () => {
     if (!chain || !selectedLeg) return;
+    if (user) {
+      const res = await fetch('/api/paper-trades', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          symbol,
+          leg: selectedLeg,
+          lots,
+          lotSize: chain.lotSize,
+          entrySpot: chain.spotPrice,
+          stockInvalidation: row.invalidationPrice,
+          stockTarget: row.targetPrice,
+          stockSetupDirection: row.direction,
+        }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { position?: PaperOptionPosition };
+        if (data.position) {
+          setPositions((prev) => [data.position!, ...prev]);
+          return;
+        }
+      }
+      setError('Could not save paper option trade to account ledger');
+      return;
+    }
+
     const pos = openPaperOptionTrade({
       symbol,
       leg: selectedLeg,
@@ -148,7 +200,34 @@ export function OptionsChainTab({
     setPositions((prev) => [pos, ...prev]);
   };
 
-  const handlePaperSell = (positionId: string, exitBid: number, reason?: string) => {
+  const handlePaperSell = async (
+    positionId: string,
+    exitBid: number,
+    reason?: string,
+  ) => {
+    if (user) {
+      const res = await fetch('/api/paper-trades', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id: positionId,
+          exitBid,
+          closeReason: reason,
+        }),
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { position?: PaperOptionPosition };
+        if (data.position) {
+          setPositions((prev) =>
+            prev.map((p) => (p.id === positionId ? data.position! : p)),
+          );
+          return;
+        }
+      }
+      setError('Could not settle paper option trade on account ledger');
+      return;
+    }
+
     setPositions((prev) =>
       prev.map((p) =>
         p.id === positionId && p.status === 'OPEN'
@@ -437,7 +516,7 @@ export function OptionsChainTab({
 
                 <button
                   type="button"
-                  onClick={handlePaperBuy}
+                  onClick={() => void handlePaperBuy()}
                   className="rounded-lg border border-emerald-500/50 bg-emerald-500/20 px-3.5 py-1.5 font-mono text-xs font-bold text-emerald-300 transition hover:bg-emerald-500/30"
                 >
                   Paper Buy @ Ask ₹{selectedLeg.ask.toFixed(2)}
@@ -643,9 +722,24 @@ export function OptionsChainTab({
       {/* Bid / Ask Paper Trade Ledger */}
       <div className="rounded-lg border border-[var(--ob-border)] bg-[var(--ob-card)]">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--ob-border)] px-3 py-2 font-mono text-[11px]">
-          <span className="font-bold uppercase tracking-wider text-[var(--ob-text)]">
-            Paper Trade Ledger (Bid/Ask Fills)
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-bold uppercase tracking-wider text-[var(--ob-text)]">
+              Paper Trade Ledger (Bid/Ask Fills)
+            </span>
+            {user ? (
+              <span className="rounded border border-emerald-500/40 bg-emerald-500/15 px-1.5 py-0.5 text-[9.5px] font-bold text-emerald-400">
+                DB SYNCED
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onOpenAuthModal?.()}
+                className="rounded border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[9.5px] font-semibold text-amber-300 hover:bg-amber-500/20"
+              >
+                LOCAL GUEST · Sign in to sync
+              </button>
+            )}
+          </div>
           <div className="flex flex-wrap items-center gap-3 tabular-nums">
             <span className="text-[var(--ob-text-muted)]">
               Open: <strong className="text-[var(--ob-text)]">{markedOpen.length}</strong>
@@ -730,7 +824,7 @@ export function OptionsChainTab({
                         <button
                           type="button"
                           onClick={() =>
-                            handlePaperSell(
+                            void handlePaperSell(
                               pos.id,
                               m.markBid,
                               m.underlyingInvalidated

@@ -4,10 +4,12 @@ import { useEffect, useState } from 'react';
 import {
   CandlestickChart,
   Layers,
+  Star,
   TrendingDown,
   TrendingUp,
   X,
 } from 'lucide-react';
+import type { PublicUser } from '@/lib/db/repositories';
 import { getFeedStatus } from '@/lib/market/feed-status';
 import type {
   ScanMeta,
@@ -27,6 +29,10 @@ interface StockDetailModalProps {
   theme: 'dark' | 'light';
   scanMeta: ScanMeta | null;
   sseConnected: boolean;
+  user?: PublicUser | null;
+  isWatchlisted?: boolean;
+  onToggleWatchlist?: (symbol: string) => void;
+  onOpenAuthModal?: () => void;
   onClose: () => void;
   onSelectTimeframe: (tf: Timeframe) => void;
 }
@@ -76,6 +82,10 @@ export function StockDetailModal({
   theme,
   scanMeta,
   sseConnected,
+  user = null,
+  isWatchlisted = false,
+  onToggleWatchlist,
+  onOpenAuthModal,
   onClose,
   onSelectTimeframe,
 }: StockDetailModalProps) {
@@ -199,6 +209,30 @@ export function StockDetailModal({
               </>
             )}
 
+            {onToggleWatchlist && (
+              <button
+                type="button"
+                onClick={() => onToggleWatchlist(selectedSymbol)}
+                aria-label={
+                  isWatchlisted
+                    ? `Remove ${selectedSymbol} from watchlist`
+                    : `Add ${selectedSymbol} to watchlist`
+                }
+                aria-pressed={isWatchlisted}
+                className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1.5 font-mono text-[11px] font-semibold transition ${
+                  isWatchlisted
+                    ? 'border-amber-500/50 bg-amber-500/20 text-amber-300'
+                    : 'border-[var(--ob-border)] text-[var(--ob-text-muted)] hover:border-amber-500/40 hover:text-amber-300'
+                }`}
+              >
+                <Star
+                  className={`h-3.5 w-3.5 ${isWatchlisted ? 'fill-amber-400 text-amber-400' : ''}`}
+                  aria-hidden="true"
+                />
+                <span className="hidden sm:inline">{isWatchlisted ? 'Starred' : 'Watch'}</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={onClose}
@@ -267,6 +301,8 @@ export function StockDetailModal({
               timeframe={matchedDetail.timeframe}
               row={row}
               scanCount={matchedDetail.scanMeta.scanCount}
+              user={user}
+              onOpenAuthModal={onOpenAuthModal}
             />
           </div>
         ) : (
