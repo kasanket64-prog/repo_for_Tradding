@@ -1,6 +1,6 @@
-# OrderBlock — NSE F&O Institutional SMC & Liquidity Terminal
+# (Project) OrderBlock — Market Analytics Terminal
 
-Clean-room Smart Money Concepts (SMC) & Liquidity analytics dashboard scanning 200 Indian NSE F&O contracts in real time (`1m`, `5m`, `15m`, `1h`) with interactive TradingView Lightweight Charts overlays.
+OrderBlock is a Next.js market-analysis prototype for NSE F&O screening, technical chart overlays, backtesting and paper trading. Its default market feed is simulated; authorized live data requires separate provider configuration and verification.
 
 > **Disclaimer:** The built-in market feed is a deterministic simulator, and the toggleable **Buy / Sell / Hold** technical projection is a rule-based SMC heuristic for development and educational purposes only—not financial advice.
 
@@ -91,3 +91,20 @@ npm run dev
 ## Connecting a Live Indian Broker Feed
 
 All SMC detection, scoring, SSE streaming, and UI layers communicate exclusively through `MarketDataAdapter` (`src/lib/adapters/types.ts`). Subclass `BrokerFeedAdapter` (`src/lib/adapters/broker-stub.ts`) using your authorized credentials for **Zerodha Kite Connect**, **DhanHQ v2**, **Upstox v2**, or **Fyers v3** and swap it into `OrderBlockScannerEngine` (`src/lib/engine/scanner.ts`).
+
+## System overview
+
+```mermaid
+flowchart LR
+    S[Simulator or CSV data] --> A[Market data adapter]
+    L[Authorized provider integration] -.-> A
+    A --> E[Scanner and technical indicators]
+    E --> API[Next.js API]
+    API --> UI[Analytics terminal]
+    A --> B[Backtest and paper trading]
+    B --> DB[(Local SQLite storage)]
+```
+
+## Validation and limitations
+
+The repository contains tests for indicators, CSV parsing, feed status, options, database authentication, backtesting, alerts and security. Run the documented test and build commands before deployment. Simulator results and historical backtests do not establish live profitability. Market data rights, feed freshness, execution assumptions and transaction costs require independent review. Keep broker credentials private and distinguish simulated trades from actual orders. No live order execution or newly verified performance is claimed by this documentation update.
