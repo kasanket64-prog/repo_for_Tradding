@@ -7,6 +7,26 @@ OrderBlock is a Next.js market-analysis prototype for NSE F&O screening, technic
 ---
 
 
+## At a glance
+
+| Question | Answer |
+| --- | --- |
+| What does it demonstrate? | A market-data pipeline, technical screening and interactive analysis |
+| Can it run without a broker account? | Yes; the deterministic simulator and sample CSV are the recommended demo inputs |
+| Does it execute real orders? | No verified live execution is claimed |
+| Are the technical signals validated predictions? | No; they are rule-based research indicators |
+
+## Contents
+
+- [Market research workflow](#market-research-workflow)
+- [Interviewer walkthrough](#interviewer-walkthrough)
+- [Engineering and validation](#engineering-and-validation)
+- [Key features](#key-features)
+- [Architecture](#architecture)
+- [Local development](#local-development)
+- [System overview](#system-overview)
+- [Validation and limitations](#validation-and-limitations)
+
 ## Market research workflow
 
 OrderBlock brings market screening, technical chart interpretation and simulated trade evaluation into one interface. It is an educational market-analysis prototype, not an investment recommendation service.
@@ -27,6 +47,26 @@ flowchart LR
 | Ranking | Compare heuristic strength and confluence across symbols |
 | Review | Interactive charts, filters and market breadth |
 | Evaluation | Historical backtests and simulated trades, not verified execution |
+
+## Interviewer walkthrough
+
+1. Start the development server and open http://localhost:3000.
+2. Use the default simulated feed to inspect the strength board and market breadth.
+3. Select a symbol and inspect the chart overlays; treat them as heuristic outputs, not trade recommendations.
+4. Use the built-in sample CSV to demonstrate the import path without proprietary data.
+5. Explore backtesting and paper-trading capabilities separately from actual execution. Record input provenance, settings and assumptions before comparing results.
+
+### Engineering decisions
+
+| Design | Benefit | Trade-off |
+| --- | --- | --- |
+| Deterministic simulated feed | Repeatable demonstrations without broker credentials | Does not measure real market behavior |
+| MarketDataAdapter abstraction | Isolates ingestion from technical analysis | Each external provider needs independent integration tests |
+| Server-Sent Events | Supports server-driven board updates | Reconnection and stale-feed handling need validation |
+| Explicit technical rules | Inspectable indicator and ranking logic | Rule transparency does not establish predictive value |
+| Separate backtest and paper-trading features | Enables controlled evaluation | Costs, execution assumptions and temporal leakage can distort results |
+
+See the [technical manuscript](docs/technical-manuscript.md), [citation metadata](CITATION.cff) and [release gates](docs/release-preparation.md) for research context, limitations and archival preparation. No registered project DOI is asserted.
 
 ## Engineering and validation
 
@@ -101,14 +141,14 @@ src/
 ## Local Development
 
 ```bash
-npm install
+npm ci
 npm test        # Runs Node.js built-in unit tests via tsc + node --test
 npm run typecheck
 npm run build
 npm run start   # Starts production server on http://localhost:3000
 ```
 
-For hot-reload development:
+Use Node.js 22 for the documented test environment. For hot-reload development:
 
 ```bash
 npm run dev
