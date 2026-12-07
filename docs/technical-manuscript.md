@@ -12,6 +12,15 @@ Market screening requires consistent data ingestion, technical analysis and a cl
 
 Market screening requires consistent data ingestion, technical analysis and a clear distinction between analytical signals and actual execution. The objective is to document the implemented software architecture and establish a reproducible evaluation protocol, not to assert independently demonstrated real-world effectiveness.
 
+### Related research — selected references
+
+Lo, Mamaysky and Wang (2000) investigate computational and statistical approaches to technical analysis. This motivates evaluating explicit pattern rules against data rather than assuming chart annotations are predictive. Bailey et al. (2017) examine backtest overfitting, motivating separation of development and evaluation periods and disclosure of strategy selection. OrderBlock does not implement or claim to reproduce either paper's empirical results.
+
+- Lo, A. W., Mamaysky, H., & Wang, J. (2000). Foundations of technical analysis: Computational algorithms, statistical inference, and empirical implementation. https://doi.org/10.1111/0022-1082.00265
+- Bailey, D. H., Borwein, J. M., López de Prado, M., & Zhu, Q. J. (2017). The probability of backtest overfitting. https://doi.org/10.21314/jcf.2016.322
+
+This is a focused background discussion, not a systematic literature review.
+
 ## 2. System design and implementation
 
 Next.js and TypeScript implement a market analytics workspace with deterministic simulated candles or imported OHLCV, market-data adapters, technical structure and liquidity indicators, rankings, interactive chart review, backtesting and paper trading.
@@ -50,4 +59,4 @@ The project provides a prototype and a basis for further evaluation. Its softwar
 - [src/lib/smc/detector.ts](https://github.com/kasanket64-prog/repo_for_Tradding/blob/main/src/lib/smc/detector.ts)
 - [src/lib/adapters/types.ts](https://github.com/kasanket64-prog/repo_for_Tradding/blob/main/src/lib/adapters/types.ts)
 
-These are project sources, not an external literature review. Pin references to the archived revision and add verified scholarly sources before submitting a research manuscript. See the repository's release preparation checklist for author, rights, privacy and archive review. DOI and license remain pending.
+These are project sources, distinct from the selected scholarly references above. Pin repository references to the archived revision before submission. See the repository's release preparation checklist for author, rights, privacy and archive review. DOI and license remain pending.
