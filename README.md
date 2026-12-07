@@ -1,5 +1,9 @@
 # (Project) OrderBlock — Market Analytics Terminal
 
+[![README views](https://hits.sh/github.com/kasanket64-prog/repo_for_Tradding.svg?label=README%20views)](https://hits.sh/github.com/kasanket64-prog/repo_for_Tradding/)
+
+<sub>Third-party README hit counter; not GitHub unique visitors or historical traffic.</sub>
+
 OrderBlock is a Next.js market-analysis prototype for NSE F&O screening, technical chart overlays, backtesting and paper trading. Its default market feed is simulated; authorized live data requires separate provider configuration and verification.
 
 > **Disclaimer:** The built-in market feed is a deterministic simulator, and the toggleable **Buy / Sell / Hold** technical projection is a rule-based SMC heuristic for development and educational purposes only—not financial advice.
