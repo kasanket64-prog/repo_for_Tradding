@@ -1,0 +1,8 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite the repository or corresponding archived release."
+title: "OrderBlock — Market Analytics Terminal"
+type: software
+authors:
+  - name: "OrderBlock contributors"
+repository-code: "https://github.com/kasanket64-prog/repo_for_Tradding"
+abstract: "Market-analysis prototype using simulated or imported candles, technical indicators, chart review, backtesting and paper trading."
