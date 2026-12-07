@@ -25,7 +25,7 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run typecheck
-      - run: npm run build
+      - run: npm run build -- --webpack
       - name: Retain candidate manifests
         if: always()
         uses: actions/upload-artifact@v4
