@@ -20,6 +20,16 @@ Next.js and TypeScript implement a market analytics workspace with deterministic
 
 The README describes tests for indicators, CSV parsing, feed status, options, database authentication, backtesting and security. No new backtest, live feed or profitability measurement is reported.
 
+### Reproducible software test scope
+
+The package manifest defines a TypeScript compilation step followed by Node's built-in test runner covering eight test files: SMC indicators, CSV adapter, feed status, options, database authentication, backtesting, alerts and phase-three security. Run npm ci, npm test, npm run typecheck and npm run build with Node 22. A passing suite is software evidence, not evidence of profitable trades.
+
+### Proposed controlled market experiment
+
+Use a fixed, rights-cleared OHLCV dataset and record symbol universe, time zone, missing candles, chronological split, fees, spread and slippage. Verify signal timestamps against available candles; changing future candles must not change earlier signals. Compare to a declared baseline and report trade count, net returns, maximum drawdown and sensitivity to transaction assumptions. Keep calibration and final evaluation periods separate; do not optimize against final results.
+
+The documented deterministic simulator covers a 200-symbol universe, not necessarily the current exchange listing. Live broker adapters require separate authorized integration. No financial performance numbers are available in this manuscript. Dependency remediation remains an open release gate.
+
 ## 4. Evaluation methodology
 
 Validate candle parsing and indicator calculations with fixed fixtures. Use chronological held-out periods, explicit costs, slippage and execution assumptions when evaluating strategies; test for lookahead leakage.
