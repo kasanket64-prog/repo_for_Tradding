@@ -6,6 +6,34 @@ OrderBlock is a Next.js market-analysis prototype for NSE F&O screening, technic
 
 ---
 
+
+## Market research workflow
+
+OrderBlock brings market screening, technical chart interpretation and simulated trade evaluation into one interface. It is an educational market-analysis prototype, not an investment recommendation service.
+
+```mermaid
+flowchart LR
+    A[Simulated or imported candles] --> B[Normalize OHLCV]
+    B --> C[Structure and liquidity analysis]
+    C --> D[Strength ranking]
+    D --> E[Interactive review]
+    E --> F[Backtest or paper trade]
+```
+
+| Analysis layer | Purpose |
+| --- | --- |
+| Market data | Deterministic simulator or imported OHLCV; authorized providers require separate setup |
+| Technical analysis | Order blocks, liquidity, structure breaks and fair value gaps |
+| Ranking | Compare heuristic strength and confluence across symbols |
+| Review | Interactive charts, filters and market breadth |
+| Evaluation | Historical backtests and simulated trades, not verified execution |
+
+## Engineering and validation
+
+The stack is Next.js, React, TypeScript, Tailwind CSS and Lightweight Charts, with local SQLite persistence. The regression suite covers indicators, CSV parsing, feed status, options, database authentication, backtesting, alerts and security. See [Actions](https://github.com/kasanket64-prog/repo_for_Tradding/actions) for recorded checks.
+
+Before interpreting a backtest, document data provenance, time ordering, transaction costs, slippage and execution assumptions. Compare results on held-out periods and prevent future data from entering signals. Live market access, profitability and broker execution are not established by a passing build. Dependency remediation remains open.
+
 ## Key Features
 
 - **OB Tiles (`OB Tiles`):** Bullish & Bearish Order-Block heatmap grids showing 16-bin horizontal volume/OB profiles, 5-dot conviction meters, rank badges, floating LTP pills, and `R:R` footers.
