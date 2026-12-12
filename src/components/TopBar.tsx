@@ -51,6 +51,7 @@ interface TopBarProps {
   onOpenSettingsModal: () => void;
   onOpenBrokerModal: () => void;
   onOpenAuthModal?: () => void;
+  onToggleFeedMode?: () => void;
 }
 
 const TIMEFRAMES: Timeframe[] = ['1m', '5m', '15m', '1h'];
@@ -83,6 +84,7 @@ export function TopBar({
   onOpenSettingsModal,
   onOpenBrokerModal,
   onOpenAuthModal,
+  onToggleFeedMode,
 }: TopBarProps) {
   const [nowMs, setNowMs] = useState(() => Date.now());
 
@@ -195,11 +197,42 @@ export function TopBar({
             <span className="hidden items-center gap-1.5 text-[var(--ob-text-subtle)] xl:inline-flex">
               <span>·</span>
               <span className="tabular-nums">
-                200 F&amp;O · {scanMeta ? `${scanMeta.lastScanMs.toFixed(1)}ms` : '--'}
+                200 F&amp;O
+                {typeof scanMeta?.liveCoverageCount === 'number' &&
+                scanMeta.liveCoverageCount > 0
+                  ? ` · ${scanMeta.liveCoverageCount}/200 live`
+                  : ''}{' '}
+                · {scanMeta ? `${scanMeta.lastScanMs.toFixed(1)}ms` : '--'}
               </span>
               {scanMeta && <span className="tabular-nums">#{scanMeta.scanCount}</span>}
             </span>
           </div>
+
+          {onToggleFeedMode && (
+            <button
+              type="button"
+              onClick={onToggleFeedMode}
+              aria-pressed={!status.isSimulated}
+              aria-label={
+                status.isSimulated
+                  ? 'Simulation feed active. Click to switch to Live NSE feed.'
+                  : 'Live NSE feed active. Click to switch to Simulation feed.'
+              }
+              title="Toggle between Live NSE Market quotes and Simulated feed"
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 font-mono text-xs font-semibold transition ${
+                !status.isSimulated
+                  ? 'border-emerald-500/45 bg-emerald-500/15 text-emerald-300'
+                  : 'border-amber-500/40 bg-amber-500/10 text-amber-300 hover:border-emerald-500/40'
+              }`}
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  !status.isSimulated ? 'animate-pulse bg-emerald-400' : 'bg-amber-400'
+                }`}
+              />
+              <span>{!status.isSimulated ? 'Live NSE' : 'Sim Mode'}</span>
+            </button>
+          )}
 
           {/* Timeframe Selector */}
           <div

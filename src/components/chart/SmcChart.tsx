@@ -26,6 +26,20 @@ interface SmcChartProps {
   analysis: SmcAnalysis;
   theme?: 'dark' | 'light';
   heightClass?: string;
+  dataSource?: 'live' | 'simulated' | 'csv';
+  lastCandleTime?: number;
+}
+
+function formatLastBarIst(epochSec: number): string {
+  if (!Number.isFinite(epochSec) || epochSec <= 0) return '--';
+  return `${new Date(epochSec * 1000).toLocaleString('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    day: '2-digit',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  })} IST`;
 }
 
 export function SmcChart({
@@ -34,12 +48,15 @@ export function SmcChart({
   analysis,
   theme = 'dark',
   heightClass = 'h-[370px]',
+  dataSource = 'simulated',
+  lastCandleTime,
 }: SmcChartProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const candleSeriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null);
   const volumeSeriesRef = useRef<ISeriesApi<'Histogram'> | null>(null);
   const primitiveRef = useRef<SmcZoneOverlayPrimitive | null>(null);
+  const lastFitKeyRef = useRef<string>('');
 
   const [showOrderBlocks, setShowOrderBlocks] = useState(true);
   const [showMitigated, setShowMitigated] = useState(false);
@@ -233,7 +250,12 @@ export function SmcChart({
         : undefined,
     );
 
-    chart.timeScale().fitContent();
+    const stepSec = candles.length > 1 ? candles[1].time - candles[0].time : 0;
+    const fitKey = `${symbol}:${candles[0]?.time ?? 0}:${stepSec}`;
+    if (lastFitKeyRef.current !== fitKey) {
+      lastFitKeyRef.current = fitKey;
+      chart.timeScale().fitContent();
+    }
   }, [
     symbol,
     candles,
@@ -344,6 +366,36 @@ export function SmcChart({
         </div>
 
         <div className="flex items-center gap-1.5">
+          <span
+            data-testid="chart-source-pill"
+            className={`inline-flex items-center gap-1.5 rounded border px-2 py-0.5 font-mono text-[10px] font-semibold ${
+              dataSource === 'live'
+                ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-400'
+                : dataSource === 'csv'
+                  ? 'border-cyan-500/40 bg-cyan-500/15 text-cyan-300'
+                  : 'border-amber-500/40 bg-amber-500/10 text-amber-300'
+            }`}
+          >
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                dataSource === 'live'
+                  ? 'animate-pulse bg-emerald-400'
+                  : dataSource === 'csv'
+                    ? 'bg-cyan-400'
+                    : 'bg-amber-400'
+              }`}
+            />
+            <span>
+              {dataSource === 'live'
+                ? 'LIVE NSE'
+                : dataSource === 'csv'
+                  ? 'CSV IMPORT'
+                  : 'SIMULATED'}{' '}
+              · Last Bar{' '}
+              {formatLastBarIst(lastCandleTime ?? candles[candles.length - 1]?.time ?? 0)}
+            </span>
+          </span>
+
           <button
             type="button"
             onClick={handleFitContent}

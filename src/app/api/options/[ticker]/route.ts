@@ -19,7 +19,11 @@ export async function GET(
   const requestedExpiry = request.nextUrl.searchParams.get('expiry') ?? undefined;
 
   const engine = getScannerEngine();
-  const detail = engine.getSymbolDetail(decodeURIComponent(ticker), timeframe);
+  const detail = await engine.getSymbolDetailLive(
+    decodeURIComponent(ticker),
+    timeframe,
+    false,
+  );
 
   if (!detail) {
     return NextResponse.json(

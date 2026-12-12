@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
@@ -10,6 +11,13 @@ const globalForDb = globalThis as typeof globalThis & {
 export function resolveDbPath(overridePath?: string): string {
   if (overridePath) return overridePath;
   if (process.env.ORDERBLOCK_DB_PATH) return process.env.ORDERBLOCK_DB_PATH;
+  const isServerless =
+    process.env.NETLIFY === 'true' ||
+    Boolean(process.env.AWS_LAMBDA_FUNCTION_NAME) ||
+    Boolean(process.env.VERCEL);
+  if (isServerless) {
+    return path.join(os.tmpdir(), 'orderblock.sqlite');
+  }
   return path.join(process.cwd(), 'data', 'orderblock.sqlite');
 }
 

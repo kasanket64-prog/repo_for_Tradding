@@ -8,7 +8,8 @@ export const runtime = 'nodejs';
 export async function POST(request: NextRequest) {
   try {
     const body = (await request.json()) as {
-      action?: 'step' | 'config';
+      action?: 'step' | 'config' | 'mode';
+      mode?: 'live' | 'simulated';
       config?: Partial<ScannerConfig>;
       cadence?: ScannerCadence;
     };
@@ -21,6 +22,16 @@ export async function POST(request: NextRequest) {
         ok: true,
         scanMeta: board.scanMeta,
         stats: board.stats,
+      });
+    }
+
+    if (body.action === 'mode') {
+      const mode = body.mode === 'simulated' ? 'simulated' : 'live';
+      const scanMeta = engine.setFeedMode(mode);
+      return NextResponse.json({
+        ok: true,
+        mode,
+        scanMeta,
       });
     }
 

@@ -155,36 +155,50 @@ export function TerminalClient({
     }
   }, []);
 
-  const fetchDetail = useCallback(async (sym: string, tf: Timeframe) => {
-    detailAbortRef.current?.abort();
-    const controller = new AbortController();
-    detailAbortRef.current = controller;
-    const reqId = ++detailReqIdRef.current;
+  const fetchDetail = useCallback(
+    async (
+      sym: string,
+      tf: Timeframe,
+      options?: { silent?: boolean; forceRefresh?: boolean },
+    ) => {
+      detailAbortRef.current?.abort();
+      const controller = new AbortController();
+      detailAbortRef.current = controller;
+      const reqId = ++detailReqIdRef.current;
 
-    setLoadingDetail(true);
-    try {
-      const res = await fetch(
-        `/api/symbol/${encodeURIComponent(sym)}?timeframe=${tf}`,
-        { cache: 'no-store', signal: controller.signal },
-      );
-      if (res.ok) {
-        const json = (await res.json()) as SymbolDetailResponse;
+      if (!options?.silent) {
+        setLoadingDetail(true);
+      }
+      try {
+        const suffix = options?.forceRefresh ? '&refresh=1' : '';
+        const res = await fetch(
+          `/api/symbol/${encodeURIComponent(sym)}?timeframe=${tf}${suffix}`,
+          { cache: 'no-store', signal: controller.signal },
+        );
+        if (res.ok) {
+          const json = (await res.json()) as SymbolDetailResponse;
+          if (
+            !controller.signal.aborted &&
+            reqId === detailReqIdRef.current &&
+            json.meta.symbol === sym
+          ) {
+            setDetail(json);
+          }
+        }
+      } catch (err) {
+        if (err instanceof Error && err.name === 'AbortError') return;
+      } finally {
         if (
+          !options?.silent &&
           !controller.signal.aborted &&
-          reqId === detailReqIdRef.current &&
-          json.meta.symbol === sym
+          reqId === detailReqIdRef.current
         ) {
-          setDetail(json);
+          setLoadingDetail(false);
         }
       }
-    } catch (err) {
-      if (err instanceof Error && err.name === 'AbortError') return;
-    } finally {
-      if (!controller.signal.aborted && reqId === detailReqIdRef.current) {
-        setLoadingDetail(false);
-      }
-    }
-  }, []);
+    },
+    [],
+  );
 
   // Subscribe to SSE updates for the active timeframe
   useEffect(() => {
@@ -236,6 +250,18 @@ export function TerminalClient({
       detailAbortRef.current?.abort();
     };
   }, [selectedSymbol, timeframe, board.scanMeta.scanCount, detailModalOpen, fetchDetail]);
+
+  // 5-second silent live chart auto-refresh while symbol modal is open
+  useEffect(() => {
+    if (!detailModalOpen) return;
+    const id = setInterval(() => {
+      void fetchDetail(selectedSymbol, timeframe, {
+        silent: true,
+        forceRefresh: true,
+      });
+    }, 5000);
+    return () => clearInterval(id);
+  }, [detailModalOpen, selectedSymbol, timeframe, fetchDetail]);
 
   const handleOpenSymbol = (symbol: string) => {
     setDetail((prev) => (prev?.meta.symbol === symbol ? prev : null));
@@ -391,6 +417,23 @@ export function TerminalClient({
     }
   };
 
+  const handleToggleFeedMode = async () => {
+    const nextMode =
+      board.scanMeta.adapterMode === 'broker' ? 'simulated' : 'live';
+    await fetch('/api/scan', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'mode', mode: nextMode }),
+    });
+    await fetchBoard(timeframe);
+    if (detailModalOpen) {
+      void fetchDetail(selectedSymbol, timeframe, {
+        silent: true,
+        forceRefresh: nextMode === 'live',
+      });
+    }
+  };
+
   const handleToggleWatchlist = async (sym: string) => {
     if (!user) {
       setAuthModalOpen(true);
@@ -436,6 +479,7 @@ export function TerminalClient({
         onOpenSettingsModal={() => setSettingsModalOpen(true)}
         onOpenBrokerModal={() => setBrokerModalOpen(true)}
         onOpenAuthModal={() => setAuthModalOpen(true)}
+        onToggleFeedMode={() => void handleToggleFeedMode()}
       />
 
       <main className="mx-auto flex w-full max-w-[1920px] flex-1 flex-col gap-4 px-4 py-4">

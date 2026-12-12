@@ -14,9 +14,14 @@ export async function GET(
   const { ticker } = await context.params;
   const tfRaw = (request.nextUrl.searchParams.get('timeframe') ?? '5m') as Timeframe;
   const timeframe: Timeframe = VALID_TF.has(tfRaw) ? tfRaw : '5m';
+  const forceRefresh = request.nextUrl.searchParams.get('refresh') === '1';
 
   const engine = getScannerEngine();
-  const detail = engine.getSymbolDetail(decodeURIComponent(ticker), timeframe);
+  const detail = await engine.getSymbolDetailLive(
+    decodeURIComponent(ticker),
+    timeframe,
+    forceRefresh,
+  );
 
   if (!detail) {
     return NextResponse.json(

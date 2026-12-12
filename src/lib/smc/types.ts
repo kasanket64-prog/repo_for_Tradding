@@ -210,6 +210,8 @@ export interface BoardRow {
   signals: string[];
   sparkline: number[];
   isCustomCsv?: boolean;
+  dataSource?: 'live' | 'simulated' | 'csv';
+  lastBarTime?: number;
 }
 
 export interface SectorSummary {
@@ -238,6 +240,7 @@ export interface ScanMeta {
   cadence: ScannerCadence;
   adapterName: string;
   adapterMode: 'simulated' | 'csv' | 'broker';
+  liveCoverageCount?: number;
 }
 
 export interface BoardResponse {
@@ -267,4 +270,7 @@ export interface SymbolDetailResponse {
   row: BoardRow;
   mtfSummary: MtfEntry[];
   scanMeta: ScanMeta;
+  dataSource?: 'live' | 'simulated' | 'csv';
+  lastCandleTime?: number;
+  fetchedAt?: number;
 }

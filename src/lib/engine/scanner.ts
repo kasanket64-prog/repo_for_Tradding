@@ -1,5 +1,10 @@
 import { parseOhlcvCsv } from '@/lib/adapters/csv';
 import { SimulatedNseFnoAdapter } from '@/lib/adapters/simulator';
+import {
+  fetchLiveNseCandles,
+  PRIORITY_NSE_SYMBOLS,
+  type LiveCandleSeries,
+} from '@/lib/adapters/yahoo-nse';
 import { evaluateAllUserRulesOnScan } from '@/lib/alerts/background-evaluator';
 import { analyzeSmc } from '@/lib/smc/detector';
 import { buildBoardRow } from '@/lib/smc/scoring';
@@ -37,6 +42,9 @@ interface CachedEntry {
   candles: Candle[];
   analysis: SmcAnalysis;
   row: BoardRow;
+  dataSource: 'live' | 'simulated' | 'csv';
+  lastCandleTime: number;
+  fetchedAt: number;
 }
 
 interface TimeframeSnapshot {
@@ -75,35 +83,121 @@ export class OrderBlockScannerEngine {
   private lastScanMs = 0;
   private lastUpdatedAt = Date.now();
   private timer: ReturnType<typeof setInterval> | null = null;
+  private liveRefreshTimer: ReturnType<typeof setInterval> | null = null;
   private tickCycle = 0;
+  private liveCursor = 0;
+  private isLiveSyncing = false;
   private readonly enableBackgroundAlerts: boolean;
+  private liveFeedEnabled: boolean;
+  private readonly liveCache = new Map<string, Map<Timeframe, LiveCandleSeries>>();
 
-  constructor(options: { enableBackgroundAlerts?: boolean } = {}) {
+  constructor(
+    options: { enableBackgroundAlerts?: boolean; enableLiveFeed?: boolean } = {},
+  ) {
     this.enableBackgroundAlerts = Boolean(options.enableBackgroundAlerts);
+    this.liveFeedEnabled = Boolean(options.enableLiveFeed);
     this.computeTimeframe('5m', true);
     this.startTimer();
+    if (this.liveFeedEnabled) {
+      this.startLiveRefreshLoop();
+    }
   }
 
   private getEffectiveMetaAndCandles(
     symbol: string,
     timeframe: Timeframe,
-  ): { meta: StockMeta; candles: Candle[]; isCustomCsv: boolean } | null {
+  ): {
+    meta: StockMeta;
+    candles: Candle[];
+    isCustomCsv: boolean;
+    dataSource: 'live' | 'simulated' | 'csv';
+    lastCandleTime: number;
+    fetchedAt: number;
+  } | null {
     const key = symbol.toUpperCase();
     const override = this.csvOverrides.get(key);
     if (override) {
+      const lastCandleTime =
+        override.candles[override.candles.length - 1]?.time ?? 0;
       return {
         meta: override.meta,
         candles: override.candles,
         isCustomCsv: true,
+        dataSource: 'csv',
+        lastCandleTime,
+        fetchedAt: this.lastUpdatedAt,
       };
     }
+
     const meta = this.adapter.getMeta(key);
     if (!meta) return null;
+
+    if (this.liveFeedEnabled) {
+      const liveSeries = this.liveCache.get(key)?.get(timeframe);
+      if (liveSeries && liveSeries.candles.length >= 10) {
+        const lastCandleTime =
+          liveSeries.marketTimeSec ||
+          liveSeries.candles[liveSeries.candles.length - 1].time;
+        return {
+          meta,
+          candles: liveSeries.candles,
+          isCustomCsv: false,
+          dataSource: 'live',
+          lastCandleTime,
+          fetchedAt: liveSeries.fetchedAt,
+        };
+      }
+    }
+
+    const candles = this.adapter.getCandles(key, timeframe, 180);
     return {
       meta,
-      candles: this.adapter.getCandles(key, timeframe, 180),
+      candles,
       isCustomCsv: false,
+      dataSource: 'simulated',
+      lastCandleTime: candles[candles.length - 1]?.time ?? 0,
+      fetchedAt: this.lastUpdatedAt,
     };
+  }
+
+  private buildEntryForSymbol(symbol: string, timeframe: Timeframe): CachedEntry | null {
+    const data = this.getEffectiveMetaAndCandles(symbol, timeframe);
+    if (!data) return null;
+
+    const analysis = analyzeSmc(data.candles, this.config, timeframe);
+    const row = buildBoardRow(
+      data.meta,
+      data.candles,
+      analysis,
+      timeframe,
+      data.isCustomCsv,
+    );
+    row.dataSource = data.dataSource;
+    row.lastBarTime = data.lastCandleTime;
+
+    return {
+      meta: data.meta,
+      candles: data.candles,
+      analysis,
+      row,
+      dataSource: data.dataSource,
+      lastCandleTime: data.lastCandleTime,
+      fetchedAt: data.fetchedAt,
+    };
+  }
+
+  private storeLiveSeries(
+    symbol: string,
+    timeframe: Timeframe,
+    series: LiveCandleSeries,
+  ): void {
+    const key = symbol.toUpperCase();
+    let tfMap = this.liveCache.get(key);
+    if (!tfMap) {
+      tfMap = new Map();
+      this.liveCache.set(key, tfMap);
+    }
+    tfMap.set(timeframe, series);
   }
 
   private collectUniverseSymbols(): string[] {
@@ -188,23 +282,10 @@ export class OrderBlockScannerEngine {
     const rows: BoardRow[] = [];
 
     for (const sym of symbols) {
-      const data = this.getEffectiveMetaAndCandles(sym, timeframe);
-      if (!data) continue;
-      const analysis = analyzeSmc(data.candles, this.config, timeframe);
-      const row = buildBoardRow(
-        data.meta,
-        data.candles,
-        analysis,
-        timeframe,
-        data.isCustomCsv,
-      );
-      entries.set(sym, {
-        meta: data.meta,
-        candles: data.candles,
-        analysis,
-        row,
-      });
-      rows.push(row);
+      const entry = this.buildEntryForSymbol(sym, timeframe);
+      if (!entry) continue;
+      entries.set(sym, entry);
+      rows.push(entry.row);
     }
 
     rows.sort((a, b) => b.strengthScore - a.strengthScore);
@@ -296,13 +377,16 @@ export class OrderBlockScannerEngine {
   }
 
   getScanMeta(): ScanMeta {
+    const liveCoverageCount = this.liveFeedEnabled ? this.liveCache.size : 0;
+    const isLiveActive = this.liveFeedEnabled && liveCoverageCount > 0;
     return {
       lastScanMs: this.lastScanMs,
       scanCount: this.scanCount,
       lastUpdatedAt: this.lastUpdatedAt,
       cadence: this.cadence,
-      adapterName: this.adapter.name,
-      adapterMode: this.adapter.mode,
+      adapterName: isLiveActive ? 'NSE Market' : this.adapter.name,
+      adapterMode: isLiveActive ? 'broker' : this.adapter.mode,
+      liveCoverageCount,
     };
   }
 
@@ -390,17 +474,8 @@ export class OrderBlockScannerEngine {
     let entry = snap.entries.get(key);
 
     if (!entry) {
-      const data = this.getEffectiveMetaAndCandles(key, timeframe);
-      if (!data) return null;
-      const analysis = analyzeSmc(data.candles, this.config, timeframe);
-      const row = buildBoardRow(
-        data.meta,
-        data.candles,
-        analysis,
-        timeframe,
-        data.isCustomCsv,
-      );
-      entry = { meta: data.meta, candles: data.candles, analysis, row };
+      entry = this.buildEntryForSymbol(key, timeframe) ?? undefined;
+      if (!entry) return null;
     }
 
     const mtfSummary: MtfEntry[] = ALL_TIMEFRAMES.map((tf) => {
@@ -440,7 +515,79 @@ export class OrderBlockScannerEngine {
       row: entry.row,
       mtfSummary,
       scanMeta: this.getScanMeta(),
+      dataSource: entry.dataSource,
+      lastCandleTime: entry.lastCandleTime,
+      fetchedAt: entry.fetchedAt,
     };
+  }
+
+  private refreshCachedEntry(symbol: string, timeframe: Timeframe): void {
+    const snap = this.snapshots.get(timeframe);
+    if (!snap) return;
+    const updated = this.buildEntryForSymbol(symbol, timeframe);
+    if (!updated) return;
+    snap.entries.set(symbol, updated);
+    const idx = snap.rows.findIndex((r) => r.symbol === symbol);
+    if (idx >= 0) {
+      snap.rows[idx] = updated.row;
+    }
+  }
+
+  async getSymbolDetailLive(
+    symbol: string,
+    timeframe: Timeframe = '5m',
+    forceRefresh = false,
+  ): Promise<SymbolDetailResponse | null> {
+    const key = symbol.toUpperCase();
+    const hasMeta =
+      this.csvOverrides.has(key) || this.adapter.getMeta(key) !== undefined;
+    if (!hasMeta) return null;
+
+    if (this.liveFeedEnabled && !this.csvOverrides.has(key)) {
+      const primary = await fetchLiveNseCandles(key, timeframe, { forceRefresh });
+      if (primary) {
+        this.storeLiveSeries(key, timeframe, primary);
+        this.refreshCachedEntry(key, timeframe);
+        this.lastUpdatedAt = Date.now();
+      }
+
+      if (!forceRefresh) {
+        const missingTfs = ALL_TIMEFRAMES.filter(
+          (tf) => tf !== timeframe && !this.liveCache.get(key)?.has(tf),
+        );
+        if (missingTfs.length > 0) {
+          const results = await Promise.allSettled(
+            missingTfs.map(async (tf) => ({
+              tf,
+              series: await fetchLiveNseCandles(key, tf),
+            })),
+          );
+          for (const res of results) {
+            if (res.status === 'fulfilled' && res.value.series) {
+              this.storeLiveSeries(key, res.value.tf, res.value.series);
+              this.refreshCachedEntry(key, res.value.tf);
+            }
+          }
+        }
+      }
+    }
+
+    return this.getSymbolDetail(key, timeframe);
+  }
+
+  setFeedMode(mode: 'live' | 'simulated'): ScanMeta {
+    this.liveFeedEnabled = mode === 'live';
+    if (this.liveFeedEnabled) {
+      this.startLiveRefreshLoop();
+    } else if (this.liveRefreshTimer) {
+      clearInterval(this.liveRefreshTimer);
+      this.liveRefreshTimer = null;
+    }
+
+    this.snapshots.clear();
+    this.computeTimeframe('5m');
+    this.broadcast();
+    return this.getScanMeta();
   }
 
   importCsv(input: CsvImportInput): {
@@ -612,10 +759,92 @@ export class OrderBlockScannerEngine {
     }
   }
 
+  private async fetchLiveBatch(symbols: readonly string[], timeframe: Timeframe): Promise<number> {
+    if (!this.liveFeedEnabled) return 0;
+    const results = await Promise.allSettled(
+      symbols.map(async (sym) => ({
+        sym,
+        series: await fetchLiveNseCandles(sym, timeframe, { forceRefresh: true }),
+      })),
+    );
+    let updatedCount = 0;
+    for (const r of results) {
+      if (r.status === 'fulfilled' && r.value.series) {
+        this.storeLiveSeries(r.value.sym, timeframe, r.value.series);
+        updatedCount += 1;
+      }
+    }
+    return updatedCount;
+  }
+
+  private async warmPrioritySymbols(): Promise<void> {
+    if (!this.liveFeedEnabled || this.isLiveSyncing) return;
+    this.isLiveSyncing = true;
+    try {
+      for (let i = 0; i < PRIORITY_NSE_SYMBOLS.length; i += 8) {
+        if (!this.liveFeedEnabled) break;
+        const batch = PRIORITY_NSE_SYMBOLS.slice(i, i + 8);
+        const hits = await this.fetchLiveBatch(batch, '5m');
+        if (hits > 0 && this.liveFeedEnabled) {
+          this.computeTimeframe('5m');
+          this.broadcast();
+        }
+      }
+    } finally {
+      this.isLiveSyncing = false;
+    }
+  }
+
+  private startLiveRefreshLoop(): void {
+    if (this.liveRefreshTimer) {
+      clearInterval(this.liveRefreshTimer);
+      this.liveRefreshTimer = null;
+    }
+    if (!this.liveFeedEnabled) return;
+
+    void this.warmPrioritySymbols();
+
+    this.liveRefreshTimer = setInterval(() => {
+      if (!this.liveFeedEnabled || this.cadence === 'paused' || this.isLiveSyncing) {
+        return;
+      }
+      const universe = this.adapter.getUniverse().map((u) => u.symbol);
+      if (universe.length === 0) return;
+      const batch: string[] = [];
+      for (let i = 0; i < 20; i++) {
+        batch.push(universe[(this.liveCursor + i) % universe.length]);
+      }
+      this.liveCursor = (this.liveCursor + 20) % universe.length;
+
+      this.isLiveSyncing = true;
+      void this.fetchLiveBatch(batch, '5m')
+        .then((hits) => {
+          if (hits > 0 && this.liveFeedEnabled) {
+            const snap = this.computeTimeframe('5m');
+            if (this.enableBackgroundAlerts) {
+              void evaluateAllUserRulesOnScan(snap.rows, '5m', false).catch(() => {});
+            }
+            this.broadcast();
+          }
+        })
+        .finally(() => {
+          this.isLiveSyncing = false;
+        });
+    }, 20_000);
+
+    if (typeof this.liveRefreshTimer.unref === 'function') {
+      this.liveRefreshTimer.unref();
+    }
+  }
+
   dispose(): void {
     if (this.timer) {
       clearInterval(this.timer);
       this.timer = null;
+    }
+    if (this.liveRefreshTimer) {
+      clearInterval(this.liveRefreshTimer);
+      this.liveRefreshTimer = null;
     }
   }
 }
@@ -628,6 +857,7 @@ export function getScannerEngine(): OrderBlockScannerEngine {
   if (!globalForScanner.__orderBlockScanner) {
     globalForScanner.__orderBlockScanner = new OrderBlockScannerEngine({
       enableBackgroundAlerts: process.env.ORDERBLOCK_DISABLE_BG_ALERTS !== 'true',
+      enableLiveFeed: process.env.ORDERBLOCK_FEED_MODE !== 'simulated',
     });
   }
   return globalForScanner.__orderBlockScanner;

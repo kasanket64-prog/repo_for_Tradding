@@ -114,7 +114,13 @@ export function StockDetailModal({
   const chgPos = (row?.changePct ?? 0) >= 0;
 
   const feedStatus = getFeedStatus(scanMeta, sseConnected);
-  const sourceLabel = row?.isCustomCsv ? 'CSV IMPORT' : feedStatus.sourceBadge;
+  const isCsvDetail = Boolean(row?.isCustomCsv || matchedDetail?.dataSource === 'csv');
+  const isLiveDetail = !isCsvDetail && matchedDetail?.dataSource === 'live';
+  const sourceLabel = isCsvDetail
+    ? 'CSV IMPORT'
+    : isLiveDetail
+      ? 'LIVE · NSE'
+      : feedStatus.sourceBadge;
 
   return (
     <div
@@ -149,11 +155,11 @@ export function StockDetailModal({
                 </h2>
                 <span
                   className={`rounded border px-1.5 py-0.5 font-mono text-[9.5px] font-bold ${
-                    row?.isCustomCsv
+                    isCsvDetail
                       ? 'border-cyan-500/40 bg-cyan-500/15 text-cyan-300'
-                      : feedStatus.isSimulated
-                        ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
-                        : 'border-emerald-500/40 bg-emerald-500/10 text-emerald-400'
+                      : isLiveDetail || !feedStatus.isSimulated
+                        ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-400'
+                        : 'border-amber-500/40 bg-amber-500/10 text-amber-300'
                   }`}
                 >
                   {sourceLabel}
@@ -399,6 +405,8 @@ export function StockDetailModal({
                 analysis={analysis}
                 theme={theme}
                 heightClass="h-[260px] sm:h-[340px]"
+                dataSource={matchedDetail.dataSource}
+                lastCandleTime={matchedDetail.lastCandleTime}
               />
             </div>
 
